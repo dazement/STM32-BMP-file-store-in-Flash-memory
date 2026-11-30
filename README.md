@@ -40,7 +40,7 @@ cd STM32-BMP-file-store-in-Flash-memory
 | `Core/Src/main.c` | CubeMX 생성 코드. Flash ID를 읽고 명령 처리를 시작합니다 |
 | `Core/Src/uart_commands.c` | PC 명령 처리: UFT1(1 KiB 확인), UFL1(파일 저장), UFR1(파일 읽기), UFS1(속도), UFG1(Gray), `?`(ID), `!`(버퍼 통계) |
 | `Core/Src/uart_dma.c` | USART1 DMA: RX 하드웨어 Double Buffer, TX 이중 버퍼 |
-| `Core/Src/qspi_flash.c` | W25Q128 QSPI Flash 드라이버: ID, 읽기, 삭제, Page Program |
+| `Core/Src/qspi_flash.c` | W25Q128 QSPI Flash 드라이버: ID, 읽기, 삭제, Page Program (전송·BUSY 대기는 QUADSPI 인터럽트) |
 | `Core/Src/bmp_gray.c` | BMP 헤더 해석·생성, Gray 변환, CRC32 (HAL을 쓰지 않아 PC에서도 컴파일) |
 | `Core/Src/debug_log.c` | 디버거로 보는 RAM 로그 |
 | `pc/board.py` | 시리얼 포트 연결과 모든 보드 명령의 PC 쪽 |
@@ -79,7 +79,7 @@ USART1의 DMA Settings 탭에서 두 요청을 추가합니다. 두 요청 모�
 | USART1_TX | DMA2 Stream 7 | Memory To Peripheral | Normal | Low | Memory | Byte / Byte |
 
 NVIC는 Priority Group을 4 bits for pre-emption priority로 두고
-USART1 global interrupt, DMA2 stream2 global interrupt, DMA2 stream7 global interrupt를 켭니다.
+USART1 global interrupt, DMA2 stream2 global interrupt, DMA2 stream7 global interrupt, QUADSPI global interrupt를 켭니다.
 
 ### Clock Configuration
 
@@ -174,7 +174,11 @@ python3 pc/bmp_store.py
   다음 인터럽트가 CPU를 깨우며, 1 ms SysTick 인터럽트는 시간 초과 계산에만 쓰입니다.
 - 짧은 명령이나 마지막 청크처럼 뱅크 절반보다 작은 데이터는 송신 측이 멈추는 순간의 IDLE 인터럽트로 알려집니다.
 - 복사 직후에는 DMA 하드웨어 위치를 다시 확인해, 복사 중 덮어쓴 데이터는 받아들이지 않습니다.
-- TX도 DMA 완료 인터럽트를 `WFI`로 기다립니다.
+- TX도 DMA 완료 인터럽트를 `WFI`로 기다립니다. 명령 응답 줄과 1 KiB 재전송도 같은 TX DMA로 보냅니다.
+- QSPI Flash 읽기·쓰기는 FIFO 인터럽트(`HAL_QSPI_Receive_IT`·`HAL_QSPI_Transmit_IT`)로,
+  삭제·쓰기 완료(BUSY) 대기는 하드웨어 자동 폴링의 상태 일치 인터럽트(`HAL_QSPI_AutoPolling_IT`)로 끝나며,
+  그동안 CPU는 `WFI`로 잠듭니다. 데이터가 없는 짧은 명령(1–4 µs)만 HAL 차단 호출을 씁니다.
+  QSPI DMA는 쓸 수 없습니다. F746에서 QUADSPI의 DMA 요청은 DMA2 Stream7뿐인데 USART1 TX가 이미 사용합니다.
 - 현재 D-cache는 비활성화되어 있습니다. 활성화하려면 DMA 메모리의 캐시 정책을 함께 설정해야 합니다.
 - 64 KiB 블록 삭제, 256바이트 Page Program, BUSY/WEL 확인을 사용합니다.
 

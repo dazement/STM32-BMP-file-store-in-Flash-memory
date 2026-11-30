@@ -3,7 +3,9 @@
 
 #include "main.h"
 
-/* W25Q128 on the board's QUADSPI, driven with 1-line SPI commands. */
+/* W25Q128 on the board's QUADSPI, driven with 1-line SPI commands. Data
+   transfers and BUSY waits finish on the QUADSPI interrupt; the CPU sleeps in
+   WFI meanwhile. The functions still return only when the step is done. */
 HAL_StatusTypeDef QspiFlash_ReadId(QSPI_HandleTypeDef *qspi, uint8_t id[3]);
 HAL_StatusTypeDef QspiFlash_Read(QSPI_HandleTypeDef *qspi, uint32_t address,
                                  uint8_t *data, uint32_t count);

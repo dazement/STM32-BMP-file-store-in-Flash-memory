@@ -4,6 +4,55 @@
 #define SECTOR_BYTES 4096U
 #define IO_TIMEOUT   100U
 
+/* 1 while an interrupt-driven QSPI step runs; the HAL callbacks below end it. */
+static volatile uint32_t pending;
+static volatile HAL_StatusTypeDef result;
+
+static void finish(HAL_StatusTypeDef status)
+{
+  result = status;
+  pending = 0;
+}
+
+void HAL_QSPI_RxCpltCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_OK); }
+void HAL_QSPI_TxCpltCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_OK); }
+void HAL_QSPI_StatusMatchCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_OK); }
+void HAL_QSPI_ErrorCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_ERROR); }
+
+/* Sleeps in WFI until the QSPI interrupt ends the step that 'status' started.
+   With PRIMASK set, an interrupt that arrives after the check stays pending and
+   WFI returns at once; SysTick wakes the CPU every 1 ms for the timeout. */
+static HAL_StatusTypeDef wait_irq(QSPI_HandleTypeDef *qspi, HAL_StatusTypeDef status,
+                                  uint32_t timeout_ms)
+{
+  uint32_t start = HAL_GetTick();
+  while (status == HAL_OK && pending)
+  {
+    if ((uint32_t)(HAL_GetTick() - start) >= timeout_ms)
+    {
+      status = HAL_TIMEOUT;
+      break;
+    }
+    uint32_t irq_state = __get_PRIMASK();
+    __disable_irq();
+    if (pending)
+    {
+      __WFI();
+      __NOP(); __NOP(); __NOP();  /* same errata workaround as uart_dma.c */
+    }
+    __set_PRIMASK(irq_state);
+  }
+  if (status == HAL_OK)
+    status = result;
+  if (status != HAL_OK)
+  {
+    __HAL_QSPI_DISABLE_IT(qspi, QSPI_IT_TC | QSPI_IT_TE | QSPI_IT_FT | QSPI_IT_SM);
+    HAL_QSPI_Abort(qspi);
+    pending = 0;
+  }
+  return status;
+}
+
 static QSPI_CommandTypeDef make_command(uint8_t instruction, uint32_t address,
                                         uint32_t count, int has_address)
 {
@@ -28,14 +77,19 @@ static HAL_StatusTypeDef read_data(QSPI_HandleTypeDef *qspi, uint8_t instruction
                                    uint32_t count, int has_address)
 {
   QSPI_CommandTypeDef cmd = make_command(instruction, address, count, has_address);
+  /* With a data phase this only configures the command; Receive_IT starts it. */
   HAL_StatusTypeDef status = HAL_QSPI_Command(qspi, &cmd, IO_TIMEOUT);
-  if (status == HAL_OK)
-    status = HAL_QSPI_Receive(qspi, data, IO_TIMEOUT);
   if (status != HAL_OK)
+  {
     HAL_QSPI_Abort(qspi);
-  return status;
+    return status;
+  }
+  pending = 1;
+  return wait_irq(qspi, HAL_QSPI_Receive_IT(qspi, data), IO_TIMEOUT);
 }
 
+/* No data phase: the instruction lasts 8-32 QSPI clocks (1-4 us at 8 MHz),
+   shorter than entering an interrupt, so HAL's blocking call stays. */
 static HAL_StatusTypeDef send_command(QSPI_HandleTypeDef *qspi,
                                       uint8_t instruction, uint32_t address,
                                       int has_address)
@@ -47,21 +101,20 @@ static HAL_StatusTypeDef send_command(QSPI_HandleTypeDef *qspi,
   return status;
 }
 
+/* The QSPI hardware re-reads status register 1 every 16 clocks and raises the
+   status-match interrupt once BUSY (bit 0) is 0. */
 static HAL_StatusTypeDef wait_ready(QSPI_HandleTypeDef *qspi, uint32_t timeout_ms)
 {
-  uint32_t start = HAL_GetTick();
-  for (;;)
-  {
-    uint8_t sr1 = 0;
-    HAL_StatusTypeDef status = read_data(qspi, 0x05, 0, &sr1, 1, 0);
-    if (status != HAL_OK)
-      return status;
-    if ((sr1 & 0x01U) == 0)
-      return HAL_OK;
-    if ((uint32_t)(HAL_GetTick() - start) >= timeout_ms)
-      return HAL_TIMEOUT;
-    HAL_Delay(1);
-  }
+  QSPI_CommandTypeDef cmd = make_command(0x05, 0, 1, 0);
+  QSPI_AutoPollingTypeDef poll = {0};
+  poll.Match = 0x00;
+  poll.Mask = 0x01;
+  poll.MatchMode = QSPI_MATCH_MODE_AND;
+  poll.StatusBytesSize = 1;
+  poll.Interval = 16;
+  poll.AutomaticStop = QSPI_AUTOMATIC_STOP_ENABLE;
+  pending = 1;
+  return wait_irq(qspi, HAL_QSPI_AutoPolling_IT(qspi, &cmd, &poll), timeout_ms);
 }
 
 static HAL_StatusTypeDef write_enable(QSPI_HandleTypeDef *qspi)
@@ -108,13 +161,15 @@ HAL_StatusTypeDef QspiFlash_ProgramPage(QSPI_HandleTypeDef *qspi, uint32_t addre
     return status;
   QSPI_CommandTypeDef cmd = make_command(0x02, address, count, 1);
   status = HAL_QSPI_Command(qspi, &cmd, IO_TIMEOUT);
-  if (status == HAL_OK)
-    status = HAL_QSPI_Transmit(qspi, data, IO_TIMEOUT);
   if (status != HAL_OK)
   {
     HAL_QSPI_Abort(qspi);
     return status;
   }
+  pending = 1;
+  status = wait_irq(qspi, HAL_QSPI_Transmit_IT(qspi, data), IO_TIMEOUT);
+  if (status != HAL_OK)
+    return status;
   return wait_ready(qspi, 100);
 }
 

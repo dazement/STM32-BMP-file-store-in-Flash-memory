@@ -45,10 +45,19 @@ static uint32_t crc32(const uint8_t *data, uint32_t count)
   return BmpGray_CrcUpdate(0xFFFFFFFFU, data, count) ^ 0xFFFFFFFFU;
 }
 
+/* Sends through the TX DMA; the TX complete interrupt ends the wait. */
+static void send_bytes(const uint8_t *data, uint32_t count)
+{
+  if (UartDmaTx_Begin(serial) != HAL_OK)
+    return;
+  if (UartDmaTx_Write(data, count) != HAL_OK || UartDmaTx_Flush() != HAL_OK)
+    UartDmaTx_Abort();
+}
+
 static void send_line(const char *line)
 {
   DebugLog_Write(line);
-  HAL_UART_Transmit(serial, (uint8_t *)line, (uint16_t)strlen(line), 1000);
+  send_bytes((const uint8_t *)line, (uint32_t)strlen(line));
 }
 
 /* Reads the fixed-size request that follows a command; reports a timeout. */
@@ -200,7 +209,7 @@ static void handle_transfer(void)
            (unsigned long)(HAL_GetTick() - start));
   send_line(line);
   /* The outgoing bytes come from the flash read, not the UART input buffer. */
-  HAL_UART_Transmit(serial, sector + PAYLOAD_OFFSET, (uint16_t)length, 2000);
+  send_bytes(sector + PAYLOAD_OFFSET, length);
 }
 
 static void stream_flash(void)
