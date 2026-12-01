@@ -18,9 +18,9 @@ def main(argv=None):
         if not 1 <= args.repeat <= 1000:
             raise TestError("--repeat는 1~1000 사이여야 합니다.")
         path = args.port or auto_port()
-        print("연결:", path, "(115200 baud)", flush=True)
+        print("연결:", path, "(921600 baud)", flush=True)
         total_seconds = 0.0
-        with connect(path, 115200) as (port, chip_id):
+        with connect(path, 921600) as (port, chip_id):
             print("Flash ID:", chip_id, flush=True)
             print("UART 수신: Double Buffer (4 KiB × 2)", flush=True)
             for run in range(args.repeat):
