@@ -68,7 +68,7 @@ cd STM32-BMP-file-store-in-Flash-memory
 | USART1 | Mode: Asynchronous, PA9 TX, PB7 RX (ST-LINK 가상 COM 포트) |
 | USART1 Parameter | 115200 Bits/s, 8 Bits, Parity None, Stop Bits 1, TX and RX, Over Sampling 16, HW Flow Control 없음 |
 | QUADSPI | Bank1 with Quad SPI Lines: PB2 CLK, PB6 NCS, PD11 IO0, PD12 IO1, PE2 IO2, PD13 IO3 |
-| QUADSPI Parameter | Clock Prescaler 26 (8 MHz), FIFO Threshold 4, Sample Shifting: Half Cycle, Flash Size 23 (16 MiB), Chip Select High Time 8 Cycles, Clock Mode Low |
+| QUADSPI Parameter | Clock Prescaler 1 (108 MHz, 오실로스코프로 볼 때는 26 = 8 MHz), FIFO Threshold 4, Sample Shifting: Half Cycle, Flash Size 23 (16 MiB), Chip Select High Time 8 Cycles, Clock Mode Low |
 | CORTEX_M7 | CPU ICache·DCache Disabled, MPU는 CubeMX 기본 Region 0 유지 (ICache는 `main.c` USER CODE에서 켭니다) |
 
 USART1의 DMA Settings 탭에서 두 요청을 추가합니다. 두 요청 모두 FIFO는 사용하지 않습니다.
@@ -177,10 +177,11 @@ python3 pc/bmp_store.py
 - TX도 DMA 완료 인터럽트를 `WFI`로 기다립니다. 명령 응답 줄과 1 KiB 재전송도 같은 TX DMA로 보냅니다.
 - QSPI Flash 읽기·쓰기는 FIFO 인터럽트(`HAL_QSPI_Receive_IT`·`HAL_QSPI_Transmit_IT`)로,
   삭제·쓰기 완료(BUSY) 대기는 하드웨어 자동 폴링의 상태 일치 인터럽트(`HAL_QSPI_AutoPolling_IT`)로 끝나며,
-  그동안 CPU는 `WFI`로 잠듭니다. 데이터가 없는 짧은 명령(1–4 µs)만 HAL 차단 호출을 씁니다.
+  그동안 CPU는 `WFI`로 잠듭니다. 데이터가 없는 짧은 명령(0.1–0.3 µs)만 HAL 차단 호출을 씁니다.
   QSPI DMA는 쓸 수 없습니다. F746에서 QUADSPI의 DMA 요청은 DMA2 Stream7뿐인데 USART1 TX가 이미 사용합니다.
 - 현재 D-cache는 비활성화되어 있습니다. 활성화하려면 DMA 메모리의 캐시 정책을 함께 설정해야 합니다.
-- 64 KiB 블록 삭제, 256바이트 Page Program, BUSY/WEL 확인을 사용합니다.
+- 64 KiB 블록 삭제, 256바이트 Quad Page Program(`0x32`), Quad 읽기(`0x6B`, 108 MHz), BUSY/WEL 확인을 사용합니다.
+  Quad 명령에 필요한 QE 비트는 부팅 때 확인하고, 꺼져 있으면 휘발성 상태 레지스터(`0x50`)에만 켭니다.
 
 첫 4 MiB 안의 0x000000–0x3EFFFF를 이미지 영역으로 사용합니다.
 실제 삭제 범위는 파일 크기를 64 KiB 경계로 올림한 크기입니다.

@@ -496,6 +496,11 @@ void UartCommands_Init(QSPI_HandleTypeDef *qspi, UART_HandleTypeDef *uart,
     sector_address = 0xFFF000U;
   else if (chip_id[0] == 0xEF && chip_id[1] == 0x40 && chip_id[2] == 0x16)
     sector_address = 0x3FF000U;
+  if (sector_address && QspiFlash_EnableQuad(flash) != HAL_OK)
+  {
+    DebugLog_Write("QSPI quad enable failed: flash commands refused");
+    sector_address = 0;
+  }
   if (UartDmaRx_Start(serial) != HAL_OK)
     send_line("ERROR UART DMA startup\r\n");
   else
