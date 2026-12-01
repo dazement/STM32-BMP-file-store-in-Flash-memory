@@ -382,6 +382,20 @@ static void change_baud(void)
     UartDmaRx_Start(serial);
 }
 
+/* Adds flash bytes [from, to) to *crc: the parts the pixel reads skip. */
+static int crc_flash(uint32_t *crc, uint32_t from, uint32_t to)
+{
+  while (from < to)
+  {
+    uint32_t count = to - from;
+    if (count > sizeof(sector)) count = sizeof(sector);
+    if (QspiFlash_Read(flash, from, sector, count) != HAL_OK) return 0;
+    *crc = BmpGray_CrcUpdate(*crc, sector, count);
+    from += count;
+  }
+  return 1;
+}
+
 static int emit(const uint8_t *data, uint32_t count, uint32_t *crc)
 {
   if (UartDmaTx_Write(data, count) != HAL_OK) return 0;
@@ -401,8 +415,8 @@ static void send_gray(void)
     send_line("ERROR unsupported flash ID\n");
     return;
   }
+  /* request + 4 holds the PC's source CRC; the PC compares it with GRAY DONE. */
   uint32_t file_size = get_u32(request);
-  uint32_t expected_crc = get_u32(request + 4);
   uint32_t start = HAL_GetTick();
   memset(prof + P_PRECHECK, 0, (P_COUNT - P_PRECHECK) * sizeof(prof[0]));
   mark = DWT->CYCCNT;
@@ -424,26 +438,6 @@ static void send_gray(void)
     return;
   }
 
-  /* Verify the entire stored file, including its header, padding and trailing
-     bytes. This also permits conversion after a reset with no image in RAM. */
-  uint32_t source_crc = 0xFFFFFFFFU;
-  for (uint32_t offset = 0; offset < file_size; offset += sizeof(input_rgb))
-  {
-    uint32_t count = file_size - offset;
-    if (count > sizeof(input_rgb)) count = sizeof(input_rgb);
-    if (QspiFlash_Read(flash, offset, input_rgb, count) != HAL_OK)
-    {
-      send_line("ERROR stored BMP CRC read\n");
-      return;
-    }
-    source_crc = BmpGray_CrcUpdate(source_crc, input_rgb, count);
-  }
-  source_crc ^= 0xFFFFFFFFU;
-  if (source_crc != expected_crc)
-  {
-    send_line("ERROR stored BMP CRC mismatch\n");
-    return;
-  }
   lap(P_PRECHECK);
   if (UartDmaTx_Begin(serial) != HAL_OK)
   {
@@ -457,6 +451,10 @@ static void send_gray(void)
   uint32_t header_size = BmpGray_MakeHeader(&info, output_header);
   if (!emit(output_header, header_size, &output_crc)) goto failure;
 
+  /* CRC of the whole stored file (header, padding and trailing bytes too),
+     computed while the pixels stream out instead of in a pass before them.
+     It covers flash [0, crc_end); pixel reads only move forward. */
+  uint32_t source_crc = 0xFFFFFFFFU, crc_end = 0;
   for (uint32_t row = 0; row < info.rows; ++row)
   {
     for (uint32_t x = 0; x < info.width; x += PIXELS_PER_CHUNK)
@@ -465,8 +463,12 @@ static void send_gray(void)
       if (pixels > PIXELS_PER_CHUNK) pixels = PIXELS_PER_CHUNK;
       uint32_t address = info.pixel_offset + row * info.input_stride + x * 3U;
       /* Fresh SPI Flash read, not the prior UART receive buffer. */
-      if (QspiFlash_Read(flash, address, input_rgb, pixels * 3U) != HAL_OK) goto failure;
+      if (!crc_flash(&source_crc, crc_end, address) ||
+          QspiFlash_Read(flash, address, input_rgb, pixels * 3U) != HAL_OK) goto failure;
       lap(P_READ);
+      source_crc = BmpGray_CrcUpdate(source_crc, input_rgb, pixels * 3U);
+      crc_end = address + pixels * 3U;
+      lap(P_PRECHECK);
       BmpGray_Convert(input_rgb, pixels, converted);
       lap(P_CONVERT);
       if (!emit(converted, pixels, &output_crc)) goto failure;
@@ -475,6 +477,8 @@ static void send_gray(void)
     static const uint8_t zeros[3] = {0};
     if (padding && !emit(zeros, padding, &output_crc)) goto failure;
   }
+  if (!crc_flash(&source_crc, crc_end, file_size)) goto failure;
+  source_crc ^= 0xFFFFFFFFU;
   if (UartDmaTx_Flush() != HAL_OK) goto failure;
   lap(P_TX);
   snprintf(line, sizeof(line), "GRAY DONE %08lX %08lX %lu\n",
