@@ -361,7 +361,13 @@ static void change_baud(void)
   if (!read_request(request, sizeof(request), "ERROR baud request timeout\n"))
     return;
   uint32_t baud = get_u32(request);
-  if (baud != 115200 && baud != 921600 && baud != 2250000)
+  /* Same list as BAUDS in pc/board.py. From 1M up, 108 MHz / baud is exact. */
+  static const uint32_t supported[] = {115200, 230400, 460800, 921600, 1000000,
+                                       1500000, 2000000, 2250000, 3000000, 4500000};
+  uint32_t i = 0;
+  while (i < sizeof(supported) / sizeof(supported[0]) && supported[i] != baud)
+    ++i;
+  if (i == sizeof(supported) / sizeof(supported[0]))
   {
     send_line("ERROR unsupported baud\n");
     return;

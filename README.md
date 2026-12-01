@@ -101,7 +101,7 @@ USART1 global interrupt, DMA2 stream2 global interrupt, DMA2 stream7 global inte
   Double Buffer 모드는 CubeMX 항목이 아니며 펌웨어가 `HAL_DMAEx_MultiBufferStart_IT()`로 실행 중에 켭니다.
 - USART IDLE 인터럽트도 CubeMX 항목이 아닙니다. `UartDmaRx_Start()`가 켜고,
   `stm32f7xx_it.c`의 `USER CODE BEGIN USART1_IRQn 0` 블록에서 `UartDmaRx_UartIrqHandler()`가 처리합니다.
-- 115200은 부팅 시 속도입니다. 921600·2250000은 PC 요청으로 펌웨어가 실행 중에 바꿉니다.
+- 115200은 부팅 시 속도입니다. 230400–4500000(`pc/board.py`의 `BAUDS`)은 PC 요청으로 펌웨어가 실행 중에 바꿉니다.
 - CubeMX 기본 MPU Region 0은 0x60000000–0xDFFFFFFF 접근을 막습니다.
   QUADSPI 레지스터(0xA0001000)를 여는 Region 1은 `main.c`의 `USER CODE BEGIN SysInit` 블록에 있으므로 재생성해도 유지됩니다.
 - 직접 작성한 코드는 `USER CODE BEGIN`/`END` 블록 안에만 둡니다.
@@ -132,7 +132,7 @@ PC는 출력 CRC, Flash 원본 CRC, 독립 기준 변환과의 바이트 비교�
 `pc/results/timings.csv`에 입력 전송 요청부터 Gray 마지막 바이트 수신까지의 시간을 기록합니다.
 삭제 시간은 본 처리 시간에 포함됩니다.
 `--repeat 3`으로 8비트 출력을 3회 측정하면 중앙값을 확인할 수 있습니다.
-`--baud 2250000`으로 더 높은 링크 속도를 시험할 수 있습니다.
+`--baud 2250000`처럼 `BAUDS`의 다른 값으로 링크 속도를 바꿀 수 있습니다.
 
 Flash의 저장 데이터만으로 변환하는 확인은 MCU를 리셋한 뒤 다음과 같이 실행합니다.
 원본 파일은 Flash CRC와 출력 비교의 기준으로만 PC에서 사용하며 MCU로 재전송하지 않습니다.

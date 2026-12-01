@@ -10,14 +10,14 @@ import time
 import zlib
 
 from bmp_image import ROOT, load_input_bmp
-from board import TestError, connect, dma_stats, read_flash_file, send_file
+from board import BAUDS, TestError, connect, dma_stats, read_flash_file, send_file
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="2차 발표: 3 MiB BMP 원본 저장·복원 Demo")
     parser.add_argument("--port")
     parser.add_argument("--in", dest="input_path", type=Path)
-    parser.add_argument("--baud", type=int, choices=(115200, 921600, 2250000), default=921600)
+    parser.add_argument("--baud", type=int, choices=BAUDS, default=921600)
     parser.add_argument("--read-only", action="store_true", help="리셋 후 Flash에서 복원만 수행")
     args = parser.parse_args(argv)
     try:

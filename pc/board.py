@@ -226,6 +226,8 @@ def transfer(port, payload):
 
 
 CHUNK_BYTES = 4096
+# Same list as change_baud() in uart_commands.c.
+BAUDS = (115200, 230400, 460800, 921600, 1000000, 1500000, 2000000, 2250000, 3000000, 4500000)
 # Chunks sent ahead of their ACK: 15 x (4 + 4096) B = 61,500 B fits the MCU's
 # 64 KiB receive buffer (2 x BANK_BYTES in uart_dma.c), so a block erase never stalls the link.
 WINDOW = 15

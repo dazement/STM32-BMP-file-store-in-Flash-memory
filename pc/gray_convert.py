@@ -10,7 +10,7 @@ import time
 import zlib
 
 from bmp_image import ROOT, gray_reference, load_input_bmp
-from board import WINDOW, TestError, connect, dma_stats, profile, read_gray, send_file
+from board import BAUDS, WINDOW, TestError, connect, dma_stats, profile, read_gray, send_file
 
 
 CSV_FIELDS = ["timestamp", "mode", "input_file", "input_bytes", "input_crc", "output_bpp",
@@ -36,7 +36,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Flash 재읽기 Gray BMP 변환 및 전체 시간 측정")
     parser.add_argument("--port")
     parser.add_argument("--in", dest="input_path", type=Path)
-    parser.add_argument("--baud", type=int, choices=(115200, 921600, 2250000), default=921600)
+    parser.add_argument("--baud", type=int, choices=BAUDS, default=921600)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--convert-only", action="store_true", help="전송 없이 기존 Flash 이미지만 변환")
     parser.add_argument("--window", type=int, default=WINDOW, help="ACK 없이 미리 보내는 청크 수")

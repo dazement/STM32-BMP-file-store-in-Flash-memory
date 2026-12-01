@@ -7,14 +7,14 @@ import time
 import zlib
 
 from bmp_image import ROOT, load_input_bmp
-from board import TestError, connect, dma_stats, read_flash_file, send_file
+from board import BAUDS, TestError, connect, dma_stats, read_flash_file, send_file
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="3 MiB BMP Double Buffer 수신·Flash 저장 검증")
     parser.add_argument("--port", help="생략하면 자동 선택")
     parser.add_argument("--in", dest="input_path", type=Path, help="생략하면 테스트 BMP 자동 생성")
-    parser.add_argument("--baud", type=int, choices=(115200, 921600), default=921600)
+    parser.add_argument("--baud", type=int, choices=BAUDS, default=921600)
     args = parser.parse_args(argv)
     try:
         source, data = load_input_bmp(args.input_path)
