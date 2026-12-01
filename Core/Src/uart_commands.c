@@ -28,6 +28,24 @@ static uint8_t input_rgb[PIXELS_PER_CHUNK * 3];
 static uint8_t converted[PIXELS_PER_CHUNK];
 static uint8_t output_header[1078];
 
+/* Per-phase CPU cycles (DWT) for the '%' command. UFL1 clears the store
+   phases, UFG1 the gray phases, so one full pipeline run keeps both. */
+enum { P_RX, P_CRC, P_ERASE, P_PROGRAM, P_VERIFY, P_ACK,
+       P_PRECHECK, P_READ, P_CONVERT, P_GRAY_CRC, P_TX, P_COUNT };
+static const char *const phase_names[P_COUNT] = {
+  "rx", "crc", "erase", "program", "verify", "ack",
+  "precheck", "read", "convert", "gray_crc", "tx"};
+static uint64_t prof[P_COUNT];
+static uint32_t mark;
+
+/* Adds the cycles since the previous mark to 'phase'. */
+static void lap(unsigned phase)
+{
+  uint32_t now = DWT->CYCCNT;
+  prof[phase] += now - mark;
+  mark = now;
+}
+
 static uint32_t get_u32(const uint8_t *data)
 {
   return (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
@@ -269,6 +287,8 @@ static void receive_file(void)
   }
   send_line("FILE READY\n");
   uint32_t start = HAL_GetTick();
+  memset(prof, 0, P_PRECHECK * sizeof(prof[0]));
+  mark = DWT->CYCCNT;
   uint32_t crc = 0xFFFFFFFFU;
   for (uint32_t offset = 0; offset < length; offset += sizeof(file_buffer))
   {
@@ -282,17 +302,20 @@ static void receive_file(void)
       send_line("ERROR file receive timeout or DMA overrun\n");
       return;
     }
+    lap(P_RX);
     if (crc32(file_buffer, count) != get_u32(crc_header))
     {
       send_line("ERROR file chunk CRC\n");
       return;
     }
+    lap(P_CRC);
     if ((offset & (BLOCK_BYTES - 1U)) == 0 &&
         QspiFlash_EraseBlock64(flash, offset) != HAL_OK)
     {
       send_line("ERROR file block erase\n");
       return;
     }
+    lap(P_ERASE);
     for (uint32_t page = 0; page < count; page += PAGE_BYTES)
     {
       uint32_t n = count - page;
@@ -304,16 +327,20 @@ static void receive_file(void)
         return;
       }
     }
+    lap(P_PROGRAM);
     if (QspiFlash_Read(flash, offset, sector, count) != HAL_OK ||
         memcmp(file_buffer, sector, count) != 0)
     {
       send_line("ERROR file flash verification\n");
       return;
     }
+    lap(P_VERIFY);
     crc = BmpGray_CrcUpdate(crc, sector, count);
+    lap(P_CRC);
     char line[80];
     snprintf(line, sizeof(line), "ACK %lu\n", (unsigned long)(offset + count));
     send_line(line);
+    lap(P_ACK);
   }
   crc ^= 0xFFFFFFFFU;
   if (crc != expected_crc)
@@ -352,7 +379,9 @@ static void change_baud(void)
 static int emit(const uint8_t *data, uint32_t count, uint32_t *crc)
 {
   if (UartDmaTx_Write(data, count) != HAL_OK) return 0;
+  lap(P_TX);
   *crc = BmpGray_CrcUpdate(*crc, data, count);
+  lap(P_GRAY_CRC);
   return 1;
 }
 
@@ -369,6 +398,8 @@ static void send_gray(void)
   uint32_t file_size = get_u32(request);
   uint32_t expected_crc = get_u32(request + 4);
   uint32_t start = HAL_GetTick();
+  memset(prof + P_PRECHECK, 0, (P_COUNT - P_PRECHECK) * sizeof(prof[0]));
+  mark = DWT->CYCCNT;
   if (request[8] != 8)
   {
     send_line("ERROR Gray output is fixed at 8 bits\n");
@@ -407,6 +438,7 @@ static void send_gray(void)
     send_line("ERROR stored BMP CRC mismatch\n");
     return;
   }
+  lap(P_PRECHECK);
   if (UartDmaTx_Begin(serial) != HAL_OK)
   {
     send_line("ERROR gray TX DMA startup\n");
@@ -428,7 +460,9 @@ static void send_gray(void)
       uint32_t address = info.pixel_offset + row * info.input_stride + x * 3U;
       /* Fresh SPI Flash read, not the prior UART receive buffer. */
       if (QspiFlash_Read(flash, address, input_rgb, pixels * 3U) != HAL_OK) goto failure;
+      lap(P_READ);
       BmpGray_Convert(input_rgb, pixels, converted);
+      lap(P_CONVERT);
       if (!emit(converted, pixels, &output_crc)) goto failure;
     }
     uint32_t padding = info.output_stride - info.width;
@@ -436,6 +470,7 @@ static void send_gray(void)
     if (padding && !emit(zeros, padding, &output_crc)) goto failure;
   }
   if (UartDmaTx_Flush() != HAL_OK) goto failure;
+  lap(P_TX);
   snprintf(line, sizeof(line), "GRAY DONE %08lX %08lX %lu\n",
            (unsigned long)(output_crc ^ 0xFFFFFFFFU), (unsigned long)source_crc,
            (unsigned long)(HAL_GetTick() - start));
@@ -452,6 +487,9 @@ void UartCommands_Init(QSPI_HandleTypeDef *qspi, UART_HandleTypeDef *uart,
 {
   flash = qspi;
   serial = uart;
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->LAR = 0xC5ACCE55U;  /* M7 ignores DWT writes until unlocked when no debugger did it */
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
   memcpy(chip_id, jedec, sizeof(chip_id));
   sector_address = 0;
   if (chip_id[0] == 0xEF && chip_id[1] == 0x40 && chip_id[2] == 0x18)
@@ -495,6 +533,18 @@ void UartCommands_Poll(void)
              (unsigned long)uart_rx_debug.bank_full[0],
              (unsigned long)uart_rx_debug.bank_full[1],
              (unsigned long)uart_rx_debug.overruns);
+    send_line(line);
+    memset(window, 0, sizeof(window));
+    return;
+  }
+  if (byte == '%')
+  {
+    char line[256];  /* PC read_line accepts up to 255 bytes */
+    int used = snprintf(line, sizeof(line), "PROF us");
+    for (unsigned i = 0; i < P_COUNT; ++i)
+      used += snprintf(line + used, sizeof(line) - (size_t)used, " %s=%lu", phase_names[i],
+                       (unsigned long)(prof[i] / (SystemCoreClock / 1000000U)));
+    snprintf(line + used, sizeof(line) - (size_t)used, "\n");
     send_line(line);
     memset(window, 0, sizeof(window));
     return;

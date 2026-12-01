@@ -288,7 +288,7 @@ def read_flash_file(port, length, destination):
     return crc & 0xFFFFFFFF
 
 
-def send_file(port, data):
+def send_file(port, data, window=2):
     crc = zlib.crc32(data) & 0xFFFFFFFF
     port.write_all(b"UFL1" + struct.pack("<II", len(data), crc))
     line = port.read_line()
@@ -298,8 +298,8 @@ def send_file(port, data):
     sent = 0
     last_percent = -1
     while sent < len(data) or pending:
-        # Two chunks in flight: receive buffer B can fill while A is stored.
-        while sent < len(data) and len(pending) < 2:
+        # 'window' chunks in flight: the MCU receive buffer fills while one is stored.
+        while sent < len(data) and len(pending) < window:
             chunk = data[sent:sent + CHUNK_BYTES]
             port.write_all(struct.pack("<I", zlib.crc32(chunk) & 0xFFFFFFFF) + chunk)
             sent += len(chunk)
@@ -334,6 +334,15 @@ def dma_stats(port):
         return tuple(int(value) for value in fields[2:])
     except ValueError as exc:
         raise TestError("잘못된 Double Buffer 통계") from exc
+
+
+def profile(port):
+    """MCU time per phase of the last UFL1/UFG1, as 'name=microseconds' fields."""
+    port.write_all(b"%")
+    line = port.read_line()
+    if not line.startswith("PROF us "):
+        raise TestError("구간 측정 응답이 올바르지 않습니다: " + line)
+    return line[len("PROF us "):]
 
 
 def read_gray(port, source, destination, reference):
