@@ -16,6 +16,7 @@ static void finish(HAL_StatusTypeDef status)
   pending = 0;
 }
 
+void HAL_QSPI_CmdCpltCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_OK); }
 void HAL_QSPI_RxCpltCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_OK); }
 void HAL_QSPI_TxCpltCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_OK); }
 void HAL_QSPI_StatusMatchCallback(QSPI_HandleTypeDef *qspi) { (void)qspi; finish(HAL_OK); }
@@ -92,17 +93,14 @@ static HAL_StatusTypeDef read_data(QSPI_HandleTypeDef *qspi, uint8_t instruction
   return wait_irq(qspi, HAL_QSPI_Receive_IT(qspi, data), IO_TIMEOUT);
 }
 
-/* No data phase: the instruction lasts 8-32 QSPI clocks (0.1-0.3 us at 108 MHz),
-   shorter than entering an interrupt, so HAL's blocking call stays. */
+/* No data phase: the transfer-complete interrupt ends the command. */
 static HAL_StatusTypeDef send_command(QSPI_HandleTypeDef *qspi,
                                       uint8_t instruction, uint32_t address,
                                       int has_address)
 {
   QSPI_CommandTypeDef cmd = make_command(instruction, address, 0, has_address);
-  HAL_StatusTypeDef status = HAL_QSPI_Command(qspi, &cmd, IO_TIMEOUT);
-  if (status != HAL_OK)
-    HAL_QSPI_Abort(qspi);
-  return status;
+  pending = 1;
+  return wait_irq(qspi, HAL_QSPI_Command_IT(qspi, &cmd), IO_TIMEOUT);
 }
 
 /* The QSPI hardware re-reads status register 1 every 16 clocks and raises the
@@ -168,7 +166,10 @@ HAL_StatusTypeDef QspiFlash_EnableQuad(QSPI_HandleTypeDef *qspi)
   if (status == HAL_OK)
     status = HAL_QSPI_Command(qspi, &cmd, IO_TIMEOUT);
   if (status == HAL_OK)
-    status = HAL_QSPI_Transmit(qspi, &sr2, IO_TIMEOUT);
+  {
+    pending = 1;
+    status = wait_irq(qspi, HAL_QSPI_Transmit_IT(qspi, &sr2), IO_TIMEOUT);
+  }
   if (status != HAL_OK)
   {
     HAL_QSPI_Abort(qspi);

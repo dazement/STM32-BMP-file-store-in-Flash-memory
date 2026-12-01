@@ -307,7 +307,20 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-
+/* Replaces HAL's weak HAL_Delay, which spins on the tick: this one sleeps in
+   WFI and the 1 ms SysTick interrupt wakes it. Same minimum wait as HAL's. */
+void HAL_Delay(uint32_t Delay)
+{
+  uint32_t tickstart = HAL_GetTick();
+  uint32_t wait = Delay;
+  if (wait < HAL_MAX_DELAY)
+    wait += (uint32_t)uwTickFreq;
+  while ((HAL_GetTick() - tickstart) < wait)
+  {
+    __WFI();
+    __NOP(); __NOP(); __NOP();  /* same errata workaround as uart_dma.c */
+  }
+}
 /* USER CODE END 4 */
 
  /* MPU Configuration */

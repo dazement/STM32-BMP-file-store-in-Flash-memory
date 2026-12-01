@@ -178,7 +178,8 @@ python3 pc/bmp_store.py
 - TX도 DMA 완료 인터럽트를 `WFI`로 기다립니다. 명령 응답 줄과 1 KiB 재전송도 같은 TX DMA로 보냅니다.
 - QSPI Flash 읽기·쓰기는 FIFO 인터럽트(`HAL_QSPI_Receive_IT`·`HAL_QSPI_Transmit_IT`)로,
   삭제·쓰기 완료(BUSY) 대기는 하드웨어 자동 폴링의 상태 일치 인터럽트(`HAL_QSPI_AutoPolling_IT`)로 끝나며,
-  그동안 CPU는 `WFI`로 잠듭니다. 데이터가 없는 짧은 명령(0.1–0.3 µs)만 HAL 차단 호출을 씁니다.
+  그동안 CPU는 `WFI`로 잠듭니다. 데이터가 없는 짧은 명령도 전송 완료 인터럽트(`HAL_QSPI_Command_IT`)로 끝납니다.
+  `HAL_Delay`도 tick을 반복 확인하지 않고 `WFI`로 잠들었다가 SysTick 인터럽트로 깹니다(`main.c` USER CODE 4).
   QSPI DMA는 쓸 수 없습니다. F746에서 QUADSPI의 DMA 요청은 DMA2 Stream7뿐인데 USART1 TX가 이미 사용합니다.
 - 현재 D-cache는 비활성화되어 있습니다. 활성화하려면 DMA 메모리의 캐시 정책을 함께 설정해야 합니다.
 - 64 KiB 블록 삭제, 256바이트 Quad Page Program(`0x32`), Quad 읽기(`0x6B`, 108 MHz), BUSY/WEL 확인을 사용합니다.
