@@ -73,11 +73,18 @@ void BmpGray_Convert(const uint8_t *bgr, uint32_t pixels, uint8_t *output)
 
 uint32_t BmpGray_CrcUpdate(uint32_t crc, const uint8_t *data, uint32_t count)
 {
+  /* One table lookup per byte instead of eight shift steps. Kept in RAM:
+     flash data reads are not cached. Entry 1 is never 0 once built. */
+  static uint32_t table[256];
+  if (table[1] == 0)
+    for (uint32_t i = 0; i < 256; ++i)
+    {
+      uint32_t c = i;
+      for (unsigned bit = 0; bit < 8; ++bit)
+        c = (c >> 1) ^ ((c & 1U) ? 0xEDB88320U : 0U);
+      table[i] = c;
+    }
   for (uint32_t i = 0; i < count; ++i)
-  {
-    crc ^= data[i];
-    for (unsigned bit = 0; bit < 8; ++bit)
-      crc = (crc >> 1) ^ ((crc & 1U) ? 0xEDB88320U : 0U);
-  }
+    crc = table[(crc ^ data[i]) & 0xFFU] ^ (crc >> 8);
   return crc;
 }

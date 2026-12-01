@@ -69,7 +69,7 @@ cd STM32-BMP-file-store-in-Flash-memory
 | USART1 Parameter | 115200 Bits/s, 8 Bits, Parity None, Stop Bits 1, TX and RX, Over Sampling 16, HW Flow Control 없음 |
 | QUADSPI | Bank1 with Quad SPI Lines: PB2 CLK, PB6 NCS, PD11 IO0, PD12 IO1, PE2 IO2, PD13 IO3 |
 | QUADSPI Parameter | Clock Prescaler 26 (8 MHz), FIFO Threshold 4, Sample Shifting: Half Cycle, Flash Size 23 (16 MiB), Chip Select High Time 8 Cycles, Clock Mode Low |
-| CORTEX_M7 | CPU ICache·DCache Disabled, MPU는 CubeMX 기본 Region 0 유지 |
+| CORTEX_M7 | CPU ICache·DCache Disabled, MPU는 CubeMX 기본 Region 0 유지 (ICache는 `main.c` USER CODE에서 켭니다) |
 
 USART1의 DMA Settings 탭에서 두 요청을 추가합니다. 두 요청 모두 FIFO는 사용하지 않습니다.
 
@@ -226,7 +226,7 @@ python3 pc/small_roundtrip.py --repeat 12
 
 ## 개발 검증
 
-펌웨어는 CMake Debug 프리셋으로 빌드합니다.
+펌웨어는 CMake Debug 프리셋으로 빌드합니다. 측정 시간이 빌드 방법에 따라 달라지지 않도록 Debug도 `-O2`로 최적화합니다(`CMakeLists.txt`).
 PC 프로토콜 및 BMP 생성 검사는 다음과 같습니다.
 
 ```sh

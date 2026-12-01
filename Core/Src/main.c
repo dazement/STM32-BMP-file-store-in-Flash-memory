@@ -76,7 +76,9 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+  /* Code runs from flash with 7 wait states; the I-cache hides them. The
+     D-cache stays off because the DMA buffers get no cache maintenance. */
+  SCB_EnableICache();
   /* USER CODE END 1 */
 
   /* MPU Configuration--------------------------------------------------------*/
