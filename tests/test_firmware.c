@@ -21,7 +21,7 @@ uint32_t HAL_GetTick(void) { return tick; }
 
 /* ---- UART RX double buffer ---- */
 static uint32_t wire_index, bank_size, scripted_bytes, burst_per_wake;
-static uint8_t output[8192];
+static uint8_t output[2 * BANK_BYTES];
 HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef *handle)
 {
   handle->hdmarx->tc_flag = handle->hdmarx->ht_flag = 0;
@@ -103,16 +103,18 @@ static void check_read(uint32_t count, uint32_t first)
 }
 static void rx_tests(void)
 {
+  /* Ten banks in 1 KiB pieces. */
+  const uint32_t blocks = 10U * BANK_BYTES / 1024U;
   restart();
-  for (uint32_t block = 0; block < 40; ++block)
+  for (uint32_t block = 0; block < blocks; ++block)
   {
     deliver(1024);
     check_read(1024, block * 1024);
   }
   assert(uart_rx_debug.bank_full[0] == 5 && uart_rx_debug.bank_full[1] == 5);
   assert(uart_rx_debug.overruns == 0);
-  assert(uart_rx_debug.half_full == 10 && uart_rx_debug.line_idle == 40);
-  assert(uart_rx_debug.received == 40960 && uart_rx_debug.sleeps == 0);
+  assert(uart_rx_debug.half_full == 10 && uart_rx_debug.line_idle == blocks);
+  assert(uart_rx_debug.received == 10U * BANK_BYTES && uart_rx_debug.sleeps == 0);
   /* Bytes already in RAM stay unread until an interrupt announces them:
      the reader sleeps in WFI and never polls the DMA counter. */
   restart(); feed(100, 0);
@@ -120,34 +122,34 @@ static void rx_tests(void)
   assert(uart_rx_debug.sleeps == 5 && tick == 5);
   idle_irq(); check_read(100, 0);
   /* A read waits in WFI and resumes as each burst's interrupts arrive. */
-  restart(); burst_per_wake = 700; scripted_bytes = 4100;
-  check_read(4100, 0);
+  restart(); scripted_bytes = BANK_BYTES + 4; burst_per_wake = (scripted_bytes + 5) / 6;
+  check_read(BANK_BYTES + 4, 0);
   assert(uart_rx_debug.sleeps == 6 && tick == 6);
   /* USART1 outranks DMA2 Stream2 in the NVIC, so IDLE can run while the TC
      IRQ is still pending; CT still accounts for the finished bank. */
-  restart(); deliver(3584); check_read(3584, 0);
-  feed(1024, 0); idle_irq(); check_read(1024, 3584);
+  restart(); deliver(BANK_BYTES - 512); check_read(BANK_BYTES - 512, 0);
+  feed(1024, 0); idle_irq(); check_read(1024, BANK_BYTES - 512);
   dma_irq();
-  deliver(300); check_read(300, 4608);
+  deliver(300); check_read(300, BANK_BYTES + 512);
   for (int before_reload = 0; before_reload < 2; ++before_reload)
   {
-    restart(); feed(4096, 0);
+    restart(); feed(BANK_BYTES, 0);
     if (before_reload) { stream.CR &= ~DMA_SxCR_CT; stream.NDTR = 0; }
-    idle_irq(); check_read(4096, 0);
+    idle_irq(); check_read(BANK_BYTES, 0);
     stream.CR |= DMA_SxCR_CT; stream.NDTR = bank_size;
     assert(rx_dma.tc_flag);
     dma_irq();
-    deliver(1); check_read(1, 4096);
+    deliver(1); check_read(1, BANK_BYTES);
   }
   /* Both banks passed without an IRQ: data must not be silently accepted. */
-  restart(); feed(8192, 0); idle_irq();
+  restart(); feed(2 * BANK_BYTES, 0); idle_irq();
   assert(UartDmaRx_Read(output, 1, 10) == HAL_ERROR);
-  restart(); deliver(8193);
+  restart(); deliver(2 * BANK_BYTES + 1);
   assert(UartDmaRx_Read(output, 1, 10) == HAL_ERROR);
   /* DMA overwrote bank A after the last announcement: the hardware position
      check rejects the copy rather than return overwritten bytes. */
-  restart(); deliver(4000); feed(4196, 1);
-  assert(uart_rx_debug.received == 8192);
+  restart(); deliver(BANK_BYTES - 96); feed(BANK_BYTES + 100, 1);
+  assert(uart_rx_debug.received == 2 * BANK_BYTES);
   assert(UartDmaRx_Read(output, 100, 10) == HAL_ERROR);
   restart(); deliver(256); check_read(256, 0);
   uart.ErrorCode = HAL_UART_ERROR_FE | HAL_UART_ERROR_NE;

@@ -10,7 +10,7 @@ import time
 import zlib
 
 from bmp_image import ROOT, gray_reference, load_input_bmp
-from board import TestError, connect, dma_stats, profile, read_gray, send_file
+from board import WINDOW, TestError, connect, dma_stats, profile, read_gray, send_file
 
 
 CSV_FIELDS = ["timestamp", "mode", "input_file", "input_bytes", "input_crc", "output_bpp",
@@ -39,7 +39,7 @@ def main(argv=None):
     parser.add_argument("--baud", type=int, choices=(115200, 921600, 2250000), default=921600)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--convert-only", action="store_true", help="전송 없이 기존 Flash 이미지만 변환")
-    parser.add_argument("--window", type=int, default=2, help="ACK 없이 미리 보내는 청크 수")
+    parser.add_argument("--window", type=int, default=WINDOW, help="ACK 없이 미리 보내는 청크 수")
     parser.add_argument("--label", default="", help="CSV에 남길 측정 이름 (예: step1)")
     parser.add_argument("--csv", type=Path, default=ROOT / "results" / "timings_phase4.csv")
     args = parser.parse_args(argv)

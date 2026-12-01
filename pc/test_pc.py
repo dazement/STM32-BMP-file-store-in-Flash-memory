@@ -15,11 +15,13 @@ class FakePort:
         self.lines = iter(lines)
         self.returned = returned
         self.writes = []
+        self.writes_at_read = []
 
     def write_all(self, data):
         self.writes.append(data)
 
     def read_line(self, timeout=5):
+        self.writes_at_read.append(len(self.writes))
         return next(self.lines)
 
     def read_exact(self, count):
@@ -109,6 +111,18 @@ class StoreTests(unittest.TestCase):
                 self.assertEqual(struct.unpack("<I", frame[:4])[0], zlib.crc32(chunk))
                 recovered.extend(chunk)
             self.assertEqual(bytes(recovered), data)
+
+    def test_window_limits_unacknowledged_chunks(self):
+        chunks = 20
+        data = bytes(chunks * CHUNK_BYTES)
+        port = FakePort(["FILE READY"] + [f"ACK {(i + 1) * CHUNK_BYTES}" for i in range(chunks)] +
+                        [f"FILE STORED {len(data)} {zlib.crc32(data):08X} 1"])
+        send_file(port, data, window=15)
+        # Before each ACK is read: the UFL1 header plus the chunks sent so far.
+        before_ack = port.writes_at_read[1:1 + chunks]
+        self.assertEqual(before_ack[0], 1 + 15)
+        for acked, writes in enumerate(before_ack):
+            self.assertLessEqual(writes - 1 - acked, 15)
 
     def test_wrong_ack_fails(self):
         with self.assertRaises(TestError):

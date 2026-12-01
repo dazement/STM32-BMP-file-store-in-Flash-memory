@@ -1,7 +1,7 @@
 #include "uart_dma.h"
 #include <string.h>
 
-#define BANK_BYTES 4096U
+#define BANK_BYTES 32768U  /* 64 KiB in all: holds the PC window while a 64 KiB block erases */
 #define TOTAL_BYTES (2U * BANK_BYTES)
 #define TX_BYTES 4096U
 

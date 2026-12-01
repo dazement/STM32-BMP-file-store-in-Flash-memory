@@ -165,8 +165,9 @@ python3 pc/bmp_store.py
 
 ## 처리 구조
 
-- DMA2 Stream2 Channel4, 하드웨어 DBM, M0/M1 각각 4096바이트.
-- PC는 CRC가 붙은 청크를 최대 두 개까지 미리 전송합니다.
+- DMA2 Stream2 Channel4, 하드웨어 DBM, M0/M1 각각 32768바이트(합계 64 KiB).
+- PC는 CRC가 붙은 4 KiB 청크를 ACK 없이 최대 15개(61,500바이트)까지 미리 전송합니다.
+  64 KiB 블록 삭제 중에도 수신 버퍼가 이 데이터를 받아 두므로 UART가 멈추지 않습니다.
 - DMA가 B를 채우는 동안 A에서 복사한 청크를 Flash에 저장할 수 있습니다.
 - 수신 위치는 인터럽트만 갱신합니다. 뱅크 완료(TC), 뱅크 절반(HT), 회선 유휴(USART IDLE)
   인터럽트가 CT·NDTR로 계산한 위치를 알리고, `UartDmaRx_Read()`는 알려진 만큼만 복사합니다.

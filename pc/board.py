@@ -226,6 +226,9 @@ def transfer(port, payload):
 
 
 CHUNK_BYTES = 4096
+# Chunks sent ahead of their ACK: 15 x (4 + 4096) B = 61,500 B fits the MCU's
+# 64 KiB receive buffer (2 x BANK_BYTES in uart_dma.c), so a block erase never stalls the link.
+WINDOW = 15
 
 
 def change_baud(port, baud):
@@ -288,7 +291,7 @@ def read_flash_file(port, length, destination):
     return crc & 0xFFFFFFFF
 
 
-def send_file(port, data, window=2):
+def send_file(port, data, window=WINDOW):
     crc = zlib.crc32(data) & 0xFFFFFFFF
     port.write_all(b"UFL1" + struct.pack("<II", len(data), crc))
     line = port.read_line()

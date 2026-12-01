@@ -51,7 +51,7 @@ def main(argv=None):
                       byte_equal=equal, flash_jedec=chip, flash_model=flash_model,
                       required_flash_model="W25Q32", exact_required_chip=chip == "EF4016",
                       uart_format="8N1", baud=args.baud, spi_mode="1-1-4", spi_clock_hz=108000000,
-                      dma_buffer_bytes=4096, dma_buffers=2, dma_a=a, dma_b=b, dma_overruns=overruns,
+                      dma_buffer_bytes=32768, dma_buffers=2, dma_a=a, dma_b=b, dma_overruns=overruns,
                       store_mcu_ms=store_ms, roundtrip_and_verification_seconds=elapsed)
         report_path = ROOT / "results" / f"demo_report_{stamp}.json"
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
